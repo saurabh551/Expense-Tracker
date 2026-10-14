@@ -62,5 +62,17 @@ public interface ExpenseRepository
             @Param("categoryId") Long categoryId,
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate
+
+
+    );
+
+    // Calculate total expenses for a specific date
+    @Query("""
+            SELECT COALESCE(SUM(e.amount), 0)
+            FROM Expense e
+            WHERE e.date = :expenseDate
+            """)
+    BigDecimal calculateTotalForDate(
+            @Param("expenseDate") LocalDate expenseDate
     );
 }
