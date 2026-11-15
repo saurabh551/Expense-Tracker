@@ -339,13 +339,30 @@ npm run dev
 Open the frontend in the browser:
 
 http://localhost:5173
-Git Repository
 
-Repository:
+## Git Repository
 
-git@github.com:saurabhnpst/ExpenseTracker.git
-Author
+`git@github.com:saurabhnpst/ExpenseTracker.git`
+
+## Google OAuth (optional)
+
+Configure OAuth via environment variables (never commit real credentials):
+
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+
+Local redirect URI:
+
+http://localhost:8080/login/oauth2/code/google
+
+## Author
 
 Saurabh Soni
+
+
+
+
+
+
 
 

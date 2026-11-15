@@ -1,5 +1,7 @@
 package com.saurabh.ExpenseTracker.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -12,6 +14,9 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // 404 - Resource not found
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -86,6 +91,8 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public Map<String, Object> handleGenericException(
             Exception ex) {
+
+        logger.error("Unexpected error while processing request", ex);
 
         return Map.of(
                 "timestamp", LocalDateTime.now(),

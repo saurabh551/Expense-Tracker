@@ -76,6 +76,22 @@ public class SecurityConfig {
                                 "/v3/api-docs/**"
                         )
                         .permitAll()
+
+                        // Public health check
+                        .requestMatchers("/actuator/health")
+                        .permitAll()
+
+                        .requestMatchers("/actuator/metrics")
+                        .permitAll()
+
+                        .requestMatchers("/actuator/metrics/jvm.memory.used")
+                        .permitAll()
+
+                        .requestMatchers("/actuator/prometheus")
+                        .permitAll()
+
+
+
                         // All application APIs require authentication
                         .requestMatchers("/api/**")
                         .authenticated()

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
 
 import {
   createExpense,
@@ -13,6 +14,8 @@ import type { Expense } from "../types/expense"
 import type { Category } from "../types/category"
 
 function Expenses() {
+  const navigate = useNavigate()
+
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [categories, setCategories] = useState<Category[]>([])
 
@@ -209,6 +212,16 @@ function Expenses() {
         <div className="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
 
           <div>
+
+            <button
+              onClick={() =>
+                navigate("/dashboard")
+              }
+              className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-indigo-600 transition"
+            >
+              ← Back to Dashboard
+            </button>
+
             <h1 className="text-2xl font-bold text-slate-900">
               Expenses
             </h1>
@@ -216,6 +229,7 @@ function Expenses() {
             <p className="text-sm text-slate-500 mt-1">
               Manage your expenses
             </p>
+
           </div>
 
           <button
@@ -471,20 +485,16 @@ function Expenses() {
                       >
 
                         <td className="px-6 py-4">
-
                           <p className="font-medium text-slate-900">
                             {expense.description}
                           </p>
-
                         </td>
 
                         <td className="px-6 py-4">
-
                           <span className="px-2.5 py-1 bg-indigo-50 text-indigo-600 rounded-full text-sm">
                             {expense.categoryName ||
                               "Uncategorized"}
                           </span>
-
                         </td>
 
                         <td className="px-6 py-4 text-sm text-slate-500">

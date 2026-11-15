@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useNavigate } from "react-router-dom"
 
 import {
   createCategory,
@@ -10,6 +11,8 @@ import {
 import type { Category } from "../types/category"
 
 function Categories() {
+  const navigate = useNavigate()
+
   const [categories, setCategories] = useState<Category[]>([])
 
   const [loading, setLoading] = useState(true)
@@ -192,6 +195,16 @@ function Categories() {
         <div className="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
 
           <div>
+
+            <button
+              onClick={() =>
+                navigate("/dashboard")
+              }
+              className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-indigo-600 transition"
+            >
+              ← Back to Dashboard
+            </button>
+
             <h1 className="text-2xl font-bold text-slate-900">
               Categories
             </h1>
@@ -199,6 +212,7 @@ function Categories() {
             <p className="text-sm text-slate-500 mt-1">
               Manage your expense categories
             </p>
+
           </div>
 
           <button
