@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Map;
 
 @Service
 public class JwtService {
@@ -29,10 +30,15 @@ public class JwtService {
     }
 
     public String generateToken(String username) {
+        return generateToken(username, null);
+    }
+
+    public String generateToken(String username, String name) {
 
         Date now = new Date();
 
         return Jwts.builder()
+                .claims(name != null ? Map.of("name", name) : Map.of())
                 .subject(username)
                 .issuedAt(now)
                 .expiration(

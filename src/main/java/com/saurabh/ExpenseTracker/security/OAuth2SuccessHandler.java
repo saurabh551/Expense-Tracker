@@ -48,8 +48,14 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
                 .findByProviderAndProviderId("GOOGLE", providerId)
                 .orElseGet(() -> createGoogleUser(email, name, providerId));
 
+        // Keep display name in sync with the Google profile
+        if (name != null && !name.equals(user.getName())) {
+            user.setName(name);
+            user = userRepository.save(user);
+        }
+
         // Generate our application's JWT
-        String token = jwtService.generateToken(user.getUsername());
+        String token = jwtService.generateToken(user.getUsername(), user.getName());
 
         // Redirect to React with JWT
         String redirectUrl =

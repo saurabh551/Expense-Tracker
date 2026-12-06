@@ -31,11 +31,19 @@ function getCurrentUsername(): string {
   }
 
   try {
+    // JWT payload is base64url-encoded UTF-8 (names may be non-ASCII)
+    const base64 = token.split(".")[1]
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+
     const payload = JSON.parse(
-      atob(token.split(".")[1])
+      new TextDecoder().decode(
+        Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+      )
     )
 
-    return payload.sub || "User"
+    // Prefer Google display name; fall back to username
+    return payload.name || payload.sub || "User"
   } catch {
     return "User"
   }

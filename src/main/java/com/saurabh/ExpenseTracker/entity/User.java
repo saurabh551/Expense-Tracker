@@ -23,6 +23,9 @@ public class User {
     @Column(unique = true)
     private String email;
 
+    // Display name from Google profile; null for local users
+    private String name;
+
     private String provider;
 
     private String providerId;
