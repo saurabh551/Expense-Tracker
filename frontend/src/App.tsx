@@ -7,6 +7,7 @@ import {
 
 import Login from "./pages/Login"
 import Register from "./pages/Register"
+import OAuth2Success from "./pages/OAuth2Success"
 import Dashboard from "./pages/Dashboard"
 import Expenses from "./pages/Expenses"
 import Categories from "./pages/Categories"
@@ -18,6 +19,13 @@ function App() {
     <BrowserRouter>
       <Routes>
 
+        {/* Default route - Login page */}
+        <Route
+          path="/"
+          element={<Navigate to="/login" replace />}
+        />
+
+        {/* Public routes */}
         <Route
           path="/login"
           element={<Login />}
@@ -28,6 +36,13 @@ function App() {
           element={<Register />}
         />
 
+        {/* Google OAuth callback */}
+        <Route
+          path="/oauth2/success"
+          element={<OAuth2Success />}
+        />
+
+        {/* Protected routes */}
         <Route element={<ProtectedRoute />}>
 
           <Route
@@ -47,24 +62,10 @@ function App() {
 
         </Route>
 
-        <Route
-          path="/"
-          element={
-            <Navigate
-              to="/dashboard"
-              replace
-            />
-          }
-        />
-
+        {/* Unknown routes redirect to Login */}
         <Route
           path="*"
-          element={
-            <Navigate
-              to="/dashboard"
-              replace
-            />
-          }
+          element={<Navigate to="/login" replace />}
         />
 
       </Routes>
