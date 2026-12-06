@@ -1,208 +1,198 @@
 # Expense Tracker
 
-A full-stack Expense Tracker application built using Spring Boot and React.
+A full-stack, multi-user expense tracker built with **Spring Boot** and **React**.
 
-The application allows users to manage expense categories and expenses, track monthly spending, and identify when a category exceeds its monthly budget.
+Users create spending categories with a monthly budget, record expenses against them, and see on a dashboard how much they have spent and which categories are over budget.
+
+Repository: https://github.com/saurabh551/Expense-Tracker.git
 
 ---
 
 ## Features
 
-- User registration and login
-- JWT-based authentication
-- Category CRUD operations
-- Expense CRUD operations
-- View expenses by category
-- Pagination for expense listing
-- Field validation
-- Centralized error handling
-- Monthly expense summary
-- Category-wise budget tracking
-- Budget exceeded detection
-- Dashboard with spending overview
-- Recent expenses
-- Monthly spending chart
-- Responsive frontend UI
-
----
+- Register / login with username and password (JWT authentication)
+- Google sign-in (OAuth2) on the backend
+- Category CRUD with a monthly budget per category
+- Expense CRUD with pagination and server-side filters (category, date range, amount range)
+- Monthly summary per category with **budget exceeded** detection
+- Dashboard: monthly total vs. budget, 12-month spending chart, category budget status, recent expenses
+- Each user only sees their own data
+- Request validation and centralized JSON error responses
+- Redis caching of monthly summaries
+- Kafka event published when an expense is created
+- Daily scheduled expense summary (logged)
+- Swagger UI, Actuator health/metrics, Prometheus + Grafana
 
 ## Tech Stack
 
-### Backend
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, React Router, Axios, Recharts |
+| Backend | Java 21, Spring Boot 4.1 (Web MVC, Data JPA, Security, Validation, Cache, Actuator), Lombok, Maven |
+| Auth | JWT (jjwt), BCrypt, Spring Security OAuth2 Client (Google) |
+| Database | PostgreSQL hosted on **Supabase** |
+| Cache | Redis |
+| Messaging | Apache Kafka (KRaft) |
+| API docs | springdoc-openapi (Swagger UI) |
+| Monitoring | Micrometer, Prometheus, Grafana |
+| Containers | Docker, Docker Compose |
 
-- Java 21
-- Spring Boot
-- Spring Data JPA
-- Spring Security
-- JWT Authentication
-- Maven
-- MySQL
+## Architecture
 
-### Frontend
+```text
+React (Vite :5173) ──REST + JWT──▶ Spring Boot (:8080) ──▶ Supabase PostgreSQL
+                                        │  ├──▶ Redis (:6379)      monthly summary cache
+                                        │  └──▶ Kafka (:9092)      topic: expense-created
+                                        └── /actuator/prometheus ◀── Prometheus (:9090) ◀── Grafana (:3000)
+```
 
-- React
-- TypeScript
-- Vite
-- Tailwind CSS
-- Recharts
-- Axios
-
----
+Full system design (architecture, data model, API, security, caching, events, known gaps): **[docs/system-design/](docs/system-design/README.md)**
 
 ## Project Structure
 
 ```text
-ExpenseTracker/
-│
-├── src/
-│   └── main/
-│       └── java/
-│           └── com/
-│               └── saurabh/
-│                   └── ExpenseTracker/
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   └── types/
-│   └── package.json
-│
-├── pom.xml
-├── mvnw
-├── mvnw.cmd
-└── README.md
+Expense-Tracker/
+├── src/main/java/com/saurabh/ExpenseTracker/
+│   ├── config/          # Security, Redis, Kafka, OpenAPI
+│   ├── controller/      # REST controllers
+│   ├── dto/             # Request/response objects + validation
+│   ├── entity/          # User, Category, Expense
+│   ├── event/           # Transactional events + cache invalidation
+│   ├── exception/       # Global exception handler
+│   ├── messaging/       # Kafka producer/consumer
+│   ├── repository/      # Spring Data JPA repositories
+│   ├── scheduler/       # Daily summary job
+│   ├── security/        # JWT filter, OAuth2 success handler
+│   ├── service/         # Business logic
+│   └── specification/   # Dynamic expense filters
+├── src/main/resources/application.properties
+├── frontend/            # React + TypeScript + Vite app
+├── docs/system-design/  # System design documentation
+├── Dockerfile           # Backend image
+├── compose.yaml         # Kafka, Prometheus, Grafana
+└── prometheus.yml
+```
 
+## Prerequisites
 
-Prerequisites
+- Java 21
+- Node.js and npm
+- Docker
+- A Supabase project (PostgreSQL)
+- Google OAuth client ID/secret (see [Environment Variables](#environment-variables))
 
-Make sure the following are installed:
+## Setup
 
-Java 21
-MySQL
-Node.js
-npm
-Backend Setup
-1. Clone the Repository
-git clone git@github.com:saurabhnpst/ExpenseTracker.git
-cd ExpenseTracker
-2. Configure Database
+### 1. Database (Supabase)
 
-Create the MySQL database:
+1. Create a project on Supabase.
+2. Open **Connect** in the project and copy the **Session pooler** connection details.
+3. Use them for `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` (below).
 
-CREATE DATABASE expense_tracker;
+Tables are created automatically by Hibernate on startup (`spring.jpa.hibernate.ddl-auto=update`).
 
-Update the database username and password in:
+### 2. Redis
 
-src/main/resources/application.properties
+Redis is not part of `compose.yaml`; start it with Docker:
 
-Example:
+```bash
+docker run -d --name expense-redis -p 6379:6379 redis:latest
+```
 
-spring.datasource.url=jdbc:mysql://localhost:3306/expense_tracker
-spring.datasource.username=YOUR_USERNAME
-spring.datasource.password=YOUR_PASSWORD
+The backend connects to `localhost:6379`.
 
-Replace YOUR_USERNAME and YOUR_PASSWORD with your local MySQL credentials.
+### 3. Kafka, Prometheus and Grafana
 
-3. Run the Backend
+```bash
+docker compose up -d
+```
 
-Using Maven Wrapper:
+| Service | URL |
+|---|---|
+| Kafka | `localhost:9092` |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 |
 
-./mvnw spring-boot:run
+### 4. Environment Variables
 
-On Windows:
+The backend reads all secrets from environment variables. **Never commit real values.**
 
-mvnw.cmd spring-boot:run
+| Variable | Description |
+|---|---|
+| `DB_URL` | Supabase session pooler JDBC URL |
+| `DB_USERNAME` | Supabase session pooler user |
+| `DB_PASSWORD` | Supabase database password |
+| `JWT_SECRET` | Secret used to sign JWTs (at least 32 characters) |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
 
-The backend runs on:
+Example (Linux/macOS):
 
-http://localhost:8080
-Frontend Setup
+```bash
+export DB_URL="jdbc:postgresql://<pooler-host-from-supabase>:5432/postgres?sslmode=require"
+export DB_USERNAME="postgres.<your-project-ref>"
+export DB_PASSWORD="<your-db-password>"
+export JWT_SECRET="<random-string-at-least-32-characters>"
+export GOOGLE_CLIENT_ID="<google-client-id>"
+export GOOGLE_CLIENT_SECRET="<google-client-secret>"
+```
 
-Open a new terminal:
+The `GOOGLE_*` variables are referenced in `application.properties`, so they must be set for the backend to start.
 
+Google OAuth redirect URI (register it in Google Cloud Console):
+
+```text
+http://localhost:8080/login/oauth2/code/google
+```
+
+### 5. Run the Backend
+
+```bash
+./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
+```
+
+Backend: http://localhost:8080
+
+### 6. Run the Frontend
+
+```bash
 cd frontend
-
-Install dependencies:
-
 npm install
-
-Start the frontend:
-
 npm run dev
+```
 
-The frontend runs on:
+Frontend: http://localhost:5173
 
-http://localhost:5173
-Authentication
+## Useful URLs
 
-The application uses JWT-based authentication.
+| What | URL |
+|---|---|
+| App | http://localhost:5173 |
+| API base | http://localhost:8080/api |
+| Swagger UI | http://localhost:8080/swagger-ui.html |
+| Health | http://localhost:8080/actuator/health |
+| Prometheus metrics | http://localhost:8080/actuator/prometheus |
 
-Users can register and log in to obtain authentication credentials.
+## API Overview
 
-Protected category and expense operations require authentication.
+All endpoints are under `/api`. Everything except `/api/auth/**` requires the header `Authorization: Bearer <token>`.
 
-API Overview
-Authentication
-Register
-POST /auth/register
-Login
-POST /auth/login
-Category APIs
-Create Category
-POST /categories
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auth/register` | Register and receive a JWT |
+| POST | `/api/auth/login` | Login and receive a JWT |
+| GET / POST | `/api/categories` | List / create categories |
+| GET / PUT / DELETE | `/api/categories/{id}` | Get / update / delete a category |
+| GET | `/api/categories/{id}/expenses` | Expenses of a category |
+| GET | `/api/categories/{id}/monthly-summary?month=YYYY-MM` | Monthly total vs. budget |
+| GET / POST | `/api/expenses` | List (paginated, filterable) / create expenses |
+| GET / PUT / DELETE | `/api/expenses/{id}` | Get / update / delete an expense |
 
-Example request:
+`GET /api/expenses` supports `page`, `size`, `sort`, `categoryId`, `fromDate`, `toDate`, `minAmount`, `maxAmount`.
 
-{
-  "name": "Food",
-  "budgetLimit": 5000
-}
-Get All Categories
-GET /categories
-Get Category by ID
-GET /categories/{id}
-Update Category
-PUT /categories/{id}
-Delete Category
-DELETE /categories/{id}
-Expense APIs
-Create Expense
-POST /expenses
+Example monthly summary response:
 
-Example request:
-
-{
-  "amount": 1500,
-  "date": "2026-08-20",
-  "description": "Dinner",
-  "categoryId": 1
-}
-Get Expenses
-GET /expenses?page=0&size=10
-
-The expense listing supports pagination.
-
-Get Expense by ID
-GET /expenses/{id}
-Update Expense
-PUT /expenses/{id}
-Delete Expense
-DELETE /expenses/{id}
-Category Expense Listing
-
-Expenses belonging to a specific category can be retrieved using:
-
-GET /categories/{id}/expenses
-Monthly Budget Summary
-
-The application provides a monthly summary for each category.
-
-GET /categories/{id}/monthly-summary?month=2026-08
-
-Example response:
-
+```json
 {
   "categoryId": 1,
   "categoryName": "Food",
@@ -211,158 +201,37 @@ Example response:
   "budgetLimit": 5000,
   "budgetExceeded": true
 }
-Budget Edge Case
+```
 
-The application handles the required budget edge case explicitly.
+Request/response details, validation rules and error format: [docs/system-design/06-api-reference.md](docs/system-design/06-api-reference.md)
 
-For each category:
+## Testing
 
-The expenses for the selected month are calculated.
-The monthly total is compared with the category's budgetLimit.
-If the monthly total exceeds the budget limit, budgetExceeded is set to true.
-The frontend displays the category as Budget Exceeded.
-
-Example:
-
-Category: Food
-
-
-Monthly Total: ₹8,000
-Budget Limit:  ₹5,000
-
-
-Status: Budget Exceeded
-
-Expenses belonging to other months are not included in the selected month's calculation.
-
-Validation
-
-The application validates incoming requests.
-
-Category Validation
-Category name is required.
-Category name must contain between 2 and 100 characters.
-Budget limit is required.
-Budget limit cannot be negative.
-Expense Validation
-Amount is required.
-Amount must be greater than 0.
-Date is required.
-Category ID is required.
-Description cannot exceed 500 characters.
-Error Handling
-
-The application uses centralized exception handling.
-
-Bad Request
-
-Invalid input or validation errors return:
-
-HTTP 400 BAD_REQUEST
-
-The response contains field-level validation errors where applicable.
-
-Resource Not Found
-
-When a requested resource does not exist:
-
-HTTP 404 NOT_FOUND
-Internal Server Error
-
-Unexpected server-side errors return:
-
-HTTP 500 INTERNAL_SERVER_ERROR
-
-A generic error message is returned to the client.
-
-Pagination
-
-The expense list supports pagination.
-
-Example:
-
-GET /expenses?page=0&size=10
-
-The backend returns paginated expense data including page information.
-
-The frontend provides:
-
-Previous page
-Next page
-Current page
-Total pages
-Dashboard
-
-The dashboard provides an overview of the user's finances.
-
-It includes:
-
-Total monthly expenses
-Monthly budget
-Category count
-Monthly spending chart
-Budget overview
-Category-wise budget status
-Recent expenses
-
-The category-wise budget status displays:
-
-✓ Within Budget
-
-or:
-
-⚠ Budget Exceeded
-
-based on the monthly budget calculation returned by the backend.
-
-Testing
-
-Backend tests can be executed using:
-
+```bash
 ./mvnw test
+```
 
-On Windows:
+The current test (`contextLoads`) starts the full application, so the database, Redis, Kafka and the environment variables above must be available.
 
-mvnw.cmd test
-Running the Application
+## Docker (Backend Image)
 
-Start the backend first:
+```bash
+docker build -t expense-tracker .
+```
 
-./mvnw spring-boot:run
+## Documentation
 
-Then start the frontend:
-
-cd frontend
-npm install
-npm run dev
-
-Open the frontend in the browser:
-
-http://localhost:5173
-
-## Git Repository
-
-`git@github.com:saurabhnpst/ExpenseTracker.git`
-
-## Google OAuth (optional)
-
-Configure OAuth via environment variables (never commit real credentials):
-
-- `GOOGLE_CLIENT_ID`
-- `GOOGLE_CLIENT_SECRET`
-
-Local redirect URI:
-
-http://localhost:8080/login/oauth2/code/google
+| Document | Topic |
+|---|---|
+| [System design overview](docs/system-design/README.md) | Start here |
+| [Architecture](docs/system-design/01-architecture.md) | Components, ports, layers |
+| [Data model](docs/system-design/05-data-model.md) | Tables and relationships |
+| [API reference](docs/system-design/06-api-reference.md) | All endpoints |
+| [Security & auth](docs/system-design/07-security-and-auth.md) | JWT, Google OAuth2 |
+| [Caching, events & messaging](docs/system-design/08-caching-events-messaging.md) | Redis, Kafka, scheduler |
+| [Infrastructure & ops](docs/system-design/09-infrastructure-and-ops.md) | Config, Docker, monitoring |
+| [Known gaps](docs/system-design/10-known-gaps.md) | Current issues and limitations |
 
 ## Author
 
 Saurabh Soni
-
-
-
-
-
-
-
-
