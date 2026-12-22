@@ -13,7 +13,8 @@
 | `jwt.secret` | `${JWT_SECRET}` | |
 | `jwt.expiration` | `3600000` | 1 hour, in ms |
 | `spring.data.redis.host` / `port` | `localhost` / `6379` | |
-| `spring.kafka.*` | bootstrap `localhost:9092`, group `expense-tracker-group`, JSON (de)serializers | Overridden by the Java Kafka config beans |
+| `spring.kafka.*` | bootstrap `${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}`, String (de)serializers, `acks=all`, idempotent producer, manual (per-record) offset commit | Used by Boot auto-configuration (`spring-boot-starter-kafka`) |
+| `app.outbox.publish-interval-ms` / `batch-size` | `1000` / `100` | Outbox publisher schedule and batch |
 | `management.endpoints.web.exposure.include` | `health,metrics,prometheus` | |
 
 ### Required environment variables
@@ -25,6 +26,7 @@ DB_PASSWORD=...
 JWT_SECRET=...            # at least 32 bytes for HMAC-SHA256
 GOOGLE_CLIENT_ID=...      # needed for the app context to start with the google registration
 GOOGLE_CLIENT_SECRET=...
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092   # optional, this is the default
 ```
 
 Google OAuth redirect URI to register in Google Cloud Console: `http://localhost:8080/login/oauth2/code/google`.
@@ -98,6 +100,5 @@ These must change before you deploy anywhere other than localhost:
 | `http://localhost:8080/api` | `frontend/src/services/api.ts` |
 | CORS origin `http://localhost:5173` | `config/SecurityConfig.corsConfigurationSource` |
 | OAuth redirect `http://localhost:5173/oauth2/success` | `security/OAuth2SuccessHandler` |
-| Kafka `localhost:9092` | `config/KafkaConfig`, `config/KafkaConsumerConfig` (Java, not properties) |
 | Redis `localhost:6379` | `application.properties` |
 | Prometheus target `host.docker.internal:8080` | `prometheus.yml` |

@@ -19,7 +19,8 @@ Repository: https://github.com/saurabh551/Expense-Tracker.git
 - Each user only sees their own data
 - Request validation and centralized JSON error responses
 - Redis caching of monthly summaries
-- Kafka event published when an expense is created
+- Kafka event-driven budget alerts: expense events go through a transactional outbox to Kafka; a consumer creates 80% / over-budget notifications shown in a bell in the UI
+- Kafka reliability: retries with back-off, dead-letter topic, idempotent consumer
 - Daily scheduled expense summary (logged)
 - Swagger UI, Actuator health/metrics, Prometheus + Grafana
 
@@ -42,7 +43,7 @@ Repository: https://github.com/saurabh551/Expense-Tracker.git
 ```text
 React (Vite :5173) ──REST + JWT──▶ Spring Boot (:8080) ──▶ Supabase PostgreSQL
                                         │  ├──▶ Redis (:6379)      monthly summary cache
-                                        │  └──▶ Kafka (:9092)      topic: expense-created
+                                        │  └──▶ Kafka (:9092)      topic: expense-events (via outbox)
                                         └── /actuator/prometheus ◀── Prometheus (:9090) ◀── Grafana (:3000)
 ```
 
@@ -59,7 +60,7 @@ Expense-Tracker/
 │   ├── entity/          # User, Category, Expense
 │   ├── event/           # Transactional events + cache invalidation
 │   ├── exception/       # Global exception handler
-│   ├── messaging/       # Kafka producer/consumer
+│   ├── messaging/       # Kafka outbox publisher + consumers
 │   ├── repository/      # Spring Data JPA repositories
 │   ├── scheduler/       # Daily summary job
 │   ├── security/        # JWT filter, OAuth2 success handler
@@ -187,6 +188,8 @@ All endpoints are under `/api`. Everything except `/api/auth/**` requires the he
 | GET | `/api/categories/{id}/monthly-summary?month=YYYY-MM` | Monthly total vs. budget |
 | GET / POST | `/api/expenses` | List (paginated, filterable) / create expenses |
 | GET / PUT / DELETE | `/api/expenses/{id}` | Get / update / delete an expense |
+| GET | `/api/notifications` | My budget alerts + unread count |
+| PUT | `/api/notifications/{id}/read`, `/api/notifications/read-all` | Mark alerts as read |
 
 `GET /api/expenses` supports `page`, `size`, `sort`, `categoryId`, `fromDate`, `toDate`, `minAmount`, `maxAmount`.
 

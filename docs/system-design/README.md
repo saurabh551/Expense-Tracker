@@ -51,7 +51,7 @@ flowchart LR
 
     PG[(Supabase PostgreSQL)]
     RD[(Redis<br/>cache)]
-    KF[[Kafka<br/>topic: expense-created]]
+    KF[[Kafka<br/>topic: expense-events]]
     GG[Google OAuth2]
     PR[Prometheus :9090]
     GF[Grafana :3000]
@@ -63,7 +63,7 @@ flowchart LR
     API --> SVC
     SVC --> PG
     SVC <--> RD
-    SVC -- publish --> KF
+    SVC -- "outbox publish" --> KF
     KF -- consume --> SVC
     PR -- "scrape /actuator/prometheus" --> BE
     GF --> PR
@@ -95,7 +95,7 @@ Expense_Tracker/
 │   ├── entity/          # JPA entities: User, Category, Expense
 │   ├── event/           # In-process events + cache-invalidation listeners
 │   ├── exception/       # Global exception handler, custom exceptions
-│   ├── messaging/       # Kafka producer (after-commit) and consumer
+│   ├── messaging/       # Kafka outbox publisher, consumers, topics
 │   ├── repository/      # Spring Data JPA repositories
 │   ├── scheduler/       # Daily summary cron job
 │   ├── security/        # JWT filter, UserDetailsService, OAuth2 success handler
