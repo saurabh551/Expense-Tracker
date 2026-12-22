@@ -21,7 +21,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.saurabh.ExpenseTracker.event.ExpenseCreatedEvent;
+import com.saurabh.ExpenseTracker.event.ExpenseEvent;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
@@ -32,17 +33,20 @@ public class ExpenseService {
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final OutboxService outboxService;
 
     public ExpenseService(
             ExpenseRepository expenseRepository,
             CategoryRepository categoryRepository,
             UserRepository userRepository,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            OutboxService outboxService) {
 
         this.expenseRepository = expenseRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
+        this.outboxService = outboxService;
     }
 
     // =========================
@@ -64,22 +68,17 @@ public class ExpenseService {
 
         Expense savedExpense = expenseRepository.save(expense);
 
-//        eventPublisher.publishEvent(
-//                new MonthlySummaryInvalidationEvent(
-//                        savedExpense.getCategory().getId(),
-//                        YearMonth.from(savedExpense.getDate())
-//                )
-//        );
-
+        // Evict the cached monthly summary for this category and month
+        // after the transaction commits, so the next read recalculates it.
         eventPublisher.publishEvent(
-                new ExpenseCreatedEvent(
-                        savedExpense.getId(),
+                new MonthlySummaryInvalidationEvent(
                         savedExpense.getCategory().getId(),
-                        savedExpense.getAmount(),
-                        savedExpense.getDate(),
-                        savedExpense.getDescription()
+                        YearMonth.from(savedExpense.getDate())
                 )
         );
+
+        // Kafka event, written to the outbox in this same transaction
+        outboxService.enqueue(ExpenseEvent.created(savedExpense));
 
         return mapToResponse(savedExpense);
     }
@@ -167,7 +166,8 @@ public class ExpenseService {
 
         // Capture the original category and month before modification.
         Long oldCategoryId = expense.getCategory().getId();
-        YearMonth oldMonth = YearMonth.from(expense.getDate());
+        LocalDate oldDate = expense.getDate();
+        YearMonth oldMonth = YearMonth.from(oldDate);
 
         Category category =
                 findCategoryById(request.getCategoryId());
@@ -195,6 +195,10 @@ public class ExpenseService {
                 )
         );
 
+        outboxService.enqueue(
+                ExpenseEvent.updated(updatedExpense, oldCategoryId, oldDate)
+        );
+
         return mapToResponse(updatedExpense);
     }
 
@@ -210,6 +214,9 @@ public class ExpenseService {
         // Capture details before deleting the expense.
         Long categoryId = expense.getCategory().getId();
         YearMonth month = YearMonth.from(expense.getDate());
+
+        // Build the event before the delete, while all fields are still loaded
+        outboxService.enqueue(ExpenseEvent.deleted(expense));
 
         expenseRepository.delete(expense);
 
