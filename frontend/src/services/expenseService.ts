@@ -19,7 +19,9 @@ export interface ExpensePage {
 export const getExpenses = async (
   page: number = 0,
   size: number = 10,
-  categoryId?: number
+  categoryId?: number,
+  // Spring Data sort, e.g. ["date,desc", "id,desc"]
+  sort?: string[]
 ): Promise<ExpensePage> => {
 
   const response = await api.get<ExpensePage>(
@@ -29,7 +31,10 @@ export const getExpenses = async (
         page,
         size,
         ...(categoryId !== undefined && { categoryId }),
+        ...(sort !== undefined && { sort }),
       },
+      // Send arrays as sort=a&sort=b (Spring's format), not sort[]=a&sort[]=b
+      paramsSerializer: { indexes: null },
     }
   )
 
