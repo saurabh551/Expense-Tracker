@@ -1,3 +1,5 @@
+import NotificationBell from "./NotificationBell"
+
 function getCurrentUsername(): string {
   const token = localStorage.getItem("token")
 
@@ -48,6 +50,8 @@ function Topbar() {
       </div>
 
       <div className="flex items-center gap-3">
+
+        <NotificationBell />
 
         <div className="hidden sm:block text-right">
 
