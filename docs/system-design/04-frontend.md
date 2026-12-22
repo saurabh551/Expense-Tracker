@@ -23,14 +23,16 @@ frontend/src/
 │   ├── Expenses.tsx
 │   └── Categories.tsx
 ├── services/
-│   ├── api.ts              # Axios instance + JWT interceptor
+│   ├── api.ts              # Axios instance + JWT request / 401 response interceptors
 │   ├── authService.ts
 │   ├── categoryService.ts
 │   └── expenseService.ts
-└── types/
-    ├── auth.ts
-    ├── category.ts
-    └── expense.ts
+├── types/
+│   ├── auth.ts
+│   ├── category.ts
+│   └── expense.ts
+└── utils/
+    └── date.ts             # Local-time "YYYY-MM-DD" / "YYYY-MM" helpers
 ```
 
 ## 2. Routing (`App.tsx`)
@@ -73,7 +75,8 @@ flowchart LR
 `services/api.ts`:
 - Axios instance with `baseURL: "http://localhost:8080/api"` (hard-coded) and JSON content type.
 - **Request interceptor:** adds `Authorization: Bearer <token>` when a token is in `localStorage`.
-- No response interceptor (401 / expired tokens are not handled globally).
+- **Response interceptor:** a 401 from any non-`/auth/` call removes the token and redirects to `/login`.
+- On page load, `AuthContext` treats a token whose `exp` has passed as logged out and removes it.
 
 | Service function | HTTP call |
 |---|---|
@@ -95,7 +98,7 @@ flowchart LR
 ## 5. Pages
 
 ### Login
-Username/password form → `login()` → saves the token → navigates to `/dashboard`. On failure the error is only logged to the console; nothing is shown to the user. There is no "Sign in with Google" button.
+Username/password form → `login()` → saves the token → navigates to `/dashboard`. On failure the server's message (e.g. "Invalid username or password") is shown in a red box. A "Continue with Google" button starts the OAuth2 flow.
 
 ### Register
 Client-side validation that mirrors the backend rules (username 3–30 chars `[a-zA-Z0-9_]`; password 8–100 chars with upper, lower, digit and special `@#$%^&*!`; confirm password). On success the token from the response logs the user in and navigates to `/dashboard`. Server error messages are shown.
@@ -104,12 +107,12 @@ Client-side validation that mirrors the backend rules (username 3–30 chars `[a
 Layout: `Sidebar` + `Topbar` + content.
 
 Data loading:
-1. In parallel: `getExpenses(0, 10)` and `getCategories()`.
+1. In parallel: `getExpenses(0, 3, undefined, ["date,desc", "id,desc"])` and `getCategories()`. The current month comes from `utils/date.ts` (local time, not UTC).
 2. For every category: `getMonthlySummary(categoryId, currentMonth)`.
 3. Adds up `monthlyTotal` and `budgetLimit` across categories → "Total Expenses (this month)", "Monthly Budget", and the used percentage bar (red when > 100 %).
 4. Chart: for the selected year (dropdown with 2024, 2025, 2026), and for **each of 12 months × each category**, it calls `getMonthlySummary` and plots the summed spending as a Recharts `BarChart`.
 5. "Category Budget Status": each category shows `✓ Within Budget` or `⚠ Budget Exceeded`.
-6. "Recent Expenses": the first 3 items of page 0 of `/expenses`.
+6. "Recent Expenses": the 3 newest expenses (sorted by date, then id, descending).
 
 ```mermaid
 sequenceDiagram

@@ -3,9 +3,9 @@
 ## 1. Architectural style
 
 - **Client–server, single-page application + monolithic REST backend.**
-- The backend is **one Spring Boot application** (a modular monolith). It is both the Kafka **producer** and the Kafka **consumer**.
+- The backend is **one Spring Boot application** (a modular monolith). It is both the Kafka **producer** (via a transactional outbox) and the Kafka **consumer** (two consumer groups).
 - The backend is **stateless for API calls** (JWT in the `Authorization` header). An HTTP session is only created during the Google OAuth2 handshake.
-- PostgreSQL is the **system of record**. Redis is a **read-through cache** for one computation (the monthly summary). Kafka carries **domain events** (currently only `expense-created`).
+- PostgreSQL is the **system of record**. Redis is a **read-through cache** for one computation (the monthly summary). Kafka carries **domain events** (`expense-events`: expense CREATED / UPDATED / DELETED).
 
 ## 2. Runtime components and ports
 
@@ -59,14 +59,17 @@ flowchart TB
     DB[(PostgreSQL)]
     EV["Spring ApplicationEvents<br/>(@TransactionalEventListener AFTER_COMMIT)"]
     CACHE[(Redis cache 'monthlySummary')]
-    K[[Kafka 'expense-created']]
+    K[[Kafka 'expense-events' + '.DLT']]
+    OB[(outbox_events table)]
     X["GlobalExceptionHandler<br/>(@RestControllerAdvice)"]
 
     F --> C --> S --> R --> E --> DB
     C -.uses.-> D
     S -- publishEvent --> EV
     EV -- evict --> CACHE
-    EV -- send --> K
+    S -- "same transaction" --> OB
+    OB -- "OutboxPublisher" --> K
+    K -- "budget-alert-service" --> S
     S <--> CACHE
     C -. exceptions .-> X
 ```
@@ -79,7 +82,7 @@ flowchart TB
 | Controller | HTTP mapping, status codes, `@Valid` | No business logic |
 | Service | Business rules, ownership checks, transactions, event publishing | Reads the current user from `SecurityContextHolder` |
 | Repository | Data access, derived queries, JPQL aggregates, Specifications | |
-| Event listeners | Side effects **after the DB transaction commits** (cache eviction, Kafka publish) | Prevents acting on rolled-back data |
+| Event listeners | Cache eviction **after the DB transaction commits** | Prevents evicting for rolled-back data |
 | Exception handler | Maps exceptions to a uniform JSON error body | 400 / 404 / 409 / 500 |
 
 ## 4. Key design decisions found in the code
@@ -89,8 +92,10 @@ flowchart TB
 | Ownership via `Expense → Category → User` (expense has no direct `user_id`) | `entity/*`, `ExpenseSpecification.belongsToUser` | All expense queries join through category to filter by user |
 | Ownership checked **before** the cache lookup | `CategoryService.getMonthlySummary` | Cache key has no user in it; the check stops user A from reading user B's cached summary |
 | Cached logic lives in a **separate bean** (`MonthlySummaryCacheService`) | `service/` | Spring's `@Cacheable` proxy is not applied to self-calls, so it has to be a separate bean |
-| Side effects run `AFTER_COMMIT` | `event/*Listener`, `messaging/expense/ExpenseCreatedEventListener` | Cache is not evicted / Kafka is not sent if the transaction rolls back |
-| Kafka message key = `categoryId` | `ExpenseCreatedEventListener` | All events for a category go to the same partition (ordered per category) |
+| Cache eviction runs `AFTER_COMMIT` | `event/*Listener` | Cache is not evicted if the transaction rolls back |
+| Kafka events go through a **transactional outbox** | `service/OutboxService`, `messaging/outbox/OutboxPublisher` | The event row commits with the business row, so a crash can never lose an event |
+| Kafka message key = `categoryId`, one topic for CREATED/UPDATED/DELETED | `OutboxService`, `messaging/KafkaTopics` | All events for a category go to the same partition, so they are consumed in order |
+| Idempotent consumer + dead-letter topic | `service/BudgetAlertService`, `config/KafkaConfig` | Duplicates are skipped; failing messages are retried, then parked in `expense-events.DLT` |
 | Dynamic filtering with JPA Specifications | `specification/ExpenseSpecification` | Optional filters can be combined without writing one query per combination |
 | Monetary values as `BigDecimal` | DTOs/entities | Avoids floating-point rounding in money arithmetic |
 

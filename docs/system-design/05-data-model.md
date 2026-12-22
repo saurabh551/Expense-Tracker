@@ -33,6 +33,42 @@ erDiagram
         varchar description "length 500, nullable"
         bigint category_id FK "NOT NULL -> categories.id"
     }
+
+    USERS ||--o{ NOTIFICATIONS : receives
+
+    NOTIFICATIONS {
+        bigint id PK "identity"
+        bigint user_id FK "NOT NULL -> users.id"
+        bigint category_id "NOT NULL, no FK"
+        varchar category_name "NOT NULL"
+        varchar budget_month "YYYY-MM"
+        varchar type "BUDGET_WARNING | BUDGET_EXCEEDED"
+        varchar message "NOT NULL"
+        numeric monthly_total "NOT NULL"
+        numeric budget_limit "NOT NULL"
+        boolean is_read "NOT NULL"
+        timestamp created_at "NOT NULL"
+    }
+
+    OUTBOX_EVENTS {
+        bigint id PK "identity"
+        varchar event_id "UNIQUE"
+        varchar topic "NOT NULL"
+        varchar message_key "categoryId"
+        varchar event_type "CREATED | UPDATED | DELETED"
+        text payload "JSON sent to Kafka"
+        timestamp created_at "NOT NULL"
+        timestamp published_at "NULL = not sent yet"
+        int attempts "NOT NULL"
+        varchar last_error "nullable"
+    }
+
+    PROCESSED_EVENTS {
+        bigint id PK "identity"
+        varchar event_id "UNIQUE with consumer"
+        varchar consumer "consumer group"
+        timestamp processed_at "NOT NULL"
+    }
 ```
 
 ## 2. Tables
@@ -65,6 +101,15 @@ erDiagram
 | date | LocalDate | NOT NULL |
 | description | String(500) | nullable |
 | category_id | FK → categories.id | NOT NULL, `ManyToOne(LAZY)` |
+
+### `notifications` (`entity/Notification`)
+Budget alerts created by the Kafka consumer. **UNIQUE (category_id, budget_month, type)**: each alert level fires at most once per category per month. `category_id` has no foreign key, so alert history doesn't block deleting a category. Index `(user_id, created_at)`.
+
+### `outbox_events` (`entity/OutboxEvent`)
+Transactional outbox. Written in the same transaction as the expense change; `OutboxPublisher` sends rows where `published_at IS NULL` in `id` order. Index `(published_at, id)`.
+
+### `processed_events` (`entity/ProcessedEvent`)
+Idempotent consumer log. **UNIQUE (event_id, consumer)**; saved in the same transaction as the consumer's side effect.
 
 ## 3. Relationships and ownership
 

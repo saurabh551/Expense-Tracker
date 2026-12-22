@@ -31,8 +31,7 @@ flowchart LR
 |---|---|
 | `SecurityConfig` | Defines the `SecurityFilterChain` (public vs. protected paths, 401 JSON entry point for `/api/**`, JWT filter before `UsernamePasswordAuthenticationFilter`, Google `oauth2Login`, form login and HTTP Basic disabled, CSRF disabled), a `BCryptPasswordEncoder`, and CORS (allowed origin `http://localhost:5173`). |
 | `RedisConfig` | `@EnableCaching`. `RedisCacheManager` with a default **TTL of 10 minutes** and `GenericJackson2JsonRedisSerializer` for values. |
-| `KafkaConfig` | Creates topic `expense-created` (1 partition, 1 replica), a producer factory (String key, JSON value), and a `KafkaTemplate<String, ExpenseCreatedEvent>`. Bootstrap server is hard-coded to `localhost:9092`. |
-| `KafkaConsumerConfig` | Consumer factory (group `expense-tracker-group`, `auto-offset-reset=earliest`, JSON deserializer bound to `ExpenseCreatedEvent`) and the `kafkaListenerContainerFactory`. Bootstrap server is hard-coded to `localhost:9092`. |
+| `KafkaConfig` | Declares topics `expense-events` and `expense-events.DLT` (3 partitions each) and the `DefaultErrorHandler` (3 retries with exponential back-off, then `DeadLetterPublishingRecoverer`; `InvalidEventException` not retried). Producer, consumer and listener factories come from Boot auto-configuration (`spring.kafka.*`). |
 | `OpenApiConfig` | OpenAPI metadata (title "Expense Tracker API", version 1.0.0). |
 
 ### `controller/`
@@ -40,6 +39,7 @@ flowchart LR
 |---|---|---|
 | `AuthController` | `/api/auth` | `POST /register`, `POST /login` |
 | `CategoryController` | `/api/categories` | CRUD + `GET /{id}/expenses` + `GET /{id}/monthly-summary?month=YYYY-MM` |
+| `NotificationController` | `/api/notifications` | `GET`, `PUT /{id}/read`, `PUT /read-all` |
 | `ExpenseController` | `/api/expenses` | CRUD; `GET` is paginated and filterable |
 
 See [06-api-reference.md](06-api-reference.md) for the full contract.
@@ -65,6 +65,9 @@ See [06-api-reference.md](06-api-reference.md) for the full contract.
 |---|---|
 | `UserRepository` | `findByUsername`, `existsByUsername`, `findByEmail`, `findByProviderAndProviderId` |
 | `CategoryRepository` | `findByUser`, `findByIdAndUser` (ownership), `existsByNameAndUser`, `existsByNameAndUserAndIdNot` (unique name on update) |
+| `OutboxEventRepository` | `findByPublishedAtIsNullOrderByIdAsc(Pageable)` |
+| `NotificationRepository` | `existsByCategoryIdAndMonthAndType`, `findTop20ByUserOrderByCreatedAtDesc`, `countByUserAndReadFalse`, `findByIdAndUser`, JPQL `markAllRead(user)` |
+| `ProcessedEventRepository` | `existsByEventIdAndConsumer` |
 | `ExpenseRepository` | extends `JpaSpecificationExecutor`; `findByIdAndCategoryUser` (ownership), `findByCategoryIdAndCategoryUser`, `findByCategoryId`; JPQL `calculateMonthlyTotal(categoryId, start, end)` = `COALESCE(SUM(amount),0)` over `[start, end)`; JPQL `calculateTotalForDate(date)` (all users) |
 
 ### `specification/`
@@ -73,26 +76,34 @@ See [06-api-reference.md](06-api-reference.md) for the full contract.
 ### `service/`
 | Service | Responsibilities |
 |---|---|
-| `AuthService` | `register`: reject duplicate username, BCrypt-hash the password, save the user with role `USER` and provider `LOCAL`, return a JWT straight away. `login`: look up the user, `passwordEncoder.matches`, return a JWT; throws `IllegalArgumentException("Invalid username or password")` (→ 400). |
+| `AuthService` | `register`: reject duplicate username (`IllegalStateException` → 409), BCrypt-hash the password, save the user with role `USER` and provider `LOCAL`, return a JWT straight away. `login`: look up the user, `passwordEncoder.matches`, return a JWT; throws `IllegalArgumentException("Invalid username or password")` (→ 400). |
 | `JwtService` | HS-signed JWT with `sub = username`, `iat`, `exp = now + jwt.expiration` (3,600,000 ms = **1 hour**). `extractUsername`, `isTokenValid`. |
 | `CategoryService` | Category CRUD scoped to the current user; unique name per user; refuses to delete a category that has expenses (`IllegalStateException` → 409); `updateCategory`/`deleteCategory` publish `MonthlySummaryCacheClearEvent`; `getMonthlySummary` checks ownership, then delegates to the cache service. |
-| `ExpenseService` | Expense CRUD scoped to the current user (via category ownership); filtered + paginated listing; `createExpense` publishes `ExpenseCreatedEvent`; `updateExpense` publishes `MonthlySummaryInvalidationEvent` for the **old** and **new** (category, month); `deleteExpense` publishes one for the deleted expense's (category, month). |
+| `ExpenseService` | Expense CRUD scoped to the current user (via category ownership); filtered + paginated listing. Create/update/delete each write an `ExpenseEvent` (CREATED/UPDATED/DELETED) to the outbox **in the same transaction**, and publish `MonthlySummaryInvalidationEvent` for every affected (category, month). |
+| `OutboxService` | `enqueue(ExpenseEvent)`: serializes the event to JSON and saves an `outbox_events` row. `@Transactional(propagation = MANDATORY)`, so it only works inside the caller's transaction. |
+| `BudgetAlertService` | Logic of the `budget-alert-service` consumer: skips already-processed `eventId`s, computes the category's current monthly total, creates a `BUDGET_WARNING` (≥ 80 %) or `BUDGET_EXCEEDED` (> 100 %) notification at most once per category/month/level, and records the event in `processed_events`, all in one transaction. |
+| `NotificationService` | Current user's 20 latest notifications + unread count; mark one / all as read (ownership-checked). |
 | `MonthlySummaryCacheService` | `@Cacheable("monthlySummary", key = categoryId:month)` computes total/limit/exceeded; `evictMonthlySummary` evicts one key; `evictAllMonthlySummaries` clears the whole cache. |
 
 ### `event/`
 | Class | Type | Handled by |
 |---|---|---|
-| `ExpenseCreatedEvent` | record (`expenseId, categoryId, amount, date, description`) | `messaging/expense/ExpenseCreatedEventListener` → Kafka |
+| `ExpenseEvent` | record: Kafka message contract (`eventId`, `eventType`, `schemaVersion`, `occurredAt`, `userId`, `expenseId`, `categoryId`, `amount`, `date`, `description`, `previousCategoryId`, `previousDate`) | Outbox → Kafka → `BudgetAlertConsumer`, `ExpenseEventConsumer` |
+| `ExpenseEventType` | enum `CREATED`, `UPDATED`, `DELETED` | — |
 | `MonthlySummaryInvalidationEvent` | record (`categoryId, YearMonth month`) | `MonthlySummaryCacheInvalidationListener` → evict one key |
 | `MonthlySummaryCacheClearEvent` | record (empty) | `MonthlySummaryCacheClearListener` → evict all |
 
-All listeners use `@TransactionalEventListener(phase = AFTER_COMMIT)`.
+The cache listeners use `@TransactionalEventListener(phase = AFTER_COMMIT)`.
 
-### `messaging/expense/`
+### `messaging/`
 | Class | Role |
 |---|---|
-| `ExpenseCreatedEventListener` | After commit, `kafkaTemplate.send("expense-created", key = categoryId, value = event)`. |
-| `ExpenseEventConsumer` | `@KafkaListener(topics = "expense-created", groupId = "expense-tracker-group")`. It currently only **logs** the event. |
+| `KafkaTopics` | Topic name constants: `expense-events`, `expense-events.DLT`. |
+| `InvalidEventException` | A message that can never be processed; sent straight to the DLT. |
+| `outbox/OutboxPublisher` | `@Scheduled` every 1 s: sends unpublished outbox rows in id order, waits for the broker ack, marks them published; stops at the first failure to keep order. |
+| `expense/ExpenseEventParser` | Parses the JSON string into `ExpenseEvent` and validates required fields and `schemaVersion`. |
+| `expense/BudgetAlertConsumer` | `@KafkaListener(topics = "expense-events", groupId = "budget-alert-service")` → `BudgetAlertService.handle`. |
+| `expense/ExpenseEventConsumer` | `@KafkaListener(topics = "expense-events", groupId = "expense-activity-log")`: logs every event. A second group on the same topic shows fan-out. |
 
 ### `scheduler/`
 | Class | Schedule | Action |
