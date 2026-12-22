@@ -9,6 +9,7 @@ import {
 } from "../services/expenseService"
 
 import { getCategories } from "../services/categoryService"
+import { toLocalDateString } from "../utils/date"
 
 import type { Expense } from "../types/expense"
 import type { Category } from "../types/category"
@@ -89,9 +90,7 @@ function Expenses() {
   const handleAddExpense = () => {
     setEditingExpense(null)
     setAmount("")
-    setDate(
-      new Date().toISOString().split("T")[0]
-    )
+    setDate(toLocalDateString())
     setDescription("")
     setCategoryId("")
     setShowForm(true)

@@ -5,6 +5,7 @@ import Topbar from "../components/Topbar"
 import StatCard from "../components/StatCard"
 
 import { getExpenses } from "../services/expenseService"
+import { toLocalMonthString } from "../utils/date"
 import {
   getCategories,
   getMonthlySummary,
@@ -90,21 +91,18 @@ function Dashboard() {
         setError("")
 
         const [expenseData, categories] = await Promise.all([
-          getExpenses(0, 10),
+          // Newest first; id breaks ties between expenses on the same date
+          getExpenses(0, 3, undefined, ["date,desc", "id,desc"]),
           getCategories(),
         ])
 
         setCategories(categories)
 
-        setRecentExpenses(
-          expenseData.content.slice(0, 3)
-        )
+        setRecentExpenses(expenseData.content)
 
         setCategoryCount(categories.length)
 
-        const currentMonth = new Date()
-          .toISOString()
-          .slice(0, 7)
+        const currentMonth = toLocalMonthString()
 
         const summaries = await Promise.all(
           categories.map((category) =>
