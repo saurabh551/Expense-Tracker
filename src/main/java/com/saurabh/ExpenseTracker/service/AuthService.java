@@ -28,7 +28,8 @@ public class AuthService {
     public AuthResponse register(RegisterRequest request) {
 
         if (userRepository.existsByUsername(request.getUsername())) {
-            throw new RuntimeException("Username already exists");
+            // IllegalStateException is mapped to 409 CONFLICT by GlobalExceptionHandler
+            throw new IllegalStateException("Username already exists");
         }
 
         String hashedPassword =
